@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Красный карандаш — Симулятор цензора 1865 года</title>
+
+  <!-- Google Fonts: Playfair Display (заголовки и цитаты), Inter (интерфейс), JetBrains Mono (архивные номера и статистика) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            desk: '#181715',
+            deskLight: '#21201D',
+            deskBorder: '#33302B',
+            paper: '#F4EFE6',
+            paperDark: '#E8E0D2',
+            ink: '#1E1C1A',
+            inkMuted: '#5C554C',
+            censorRed: '#B92B27',
+            censorGreen: '#5D7049',
+            brass: '#C5A059',
+          },
+          fontFamily: {
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Базовые настройки и фактура суконного стола */
+    :root {
+      --bg-desk: #181715;
+      --bg-card: #F4EFE6;
+      --red-pencil: #B92B27;
+      --olive-approve: #5D7049;
+      --brass: #C5A059;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-desk);
+      color: #F4EFE6;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    /* Текстура тёмного сукна через радиальный градиент и SVG-шум */
+    .desk-surface {
+      background-color: #181715;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(197, 160, 89, 0.08) 0%, rgba(24, 23, 21, 0) 60%),
+        url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    }
+
+    /* Текстура состаренной архивной бумаги для карточек дел */
+    .archival-paper {
+      background-color: #F4EFE6;
+      background-image:
+        radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.55) 0%, rgba(244, 239, 230, 0) 55%),
+        linear-gradient(180deg, rgba(197, 160, 89, 0.07) 0%, rgba(197, 160, 89, 0) 18%, rgba(120, 100, 75, 0.06) 100%),
+        url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.045'/%3E%3C/svg%3E");
+      box-shadow:
+        0 20px 45px -12px rgba(0, 0, 0, 0.65),
+        0 4px 12px rgba(0, 0, 0, 0.35),
+        inset 0 0 0 1px rgba(139, 121, 94, 0.25);
+    }
+
+    /* Игровой экран строго в 100dvh без скролла на мобильных */
+    .game-viewport {
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* Физика карточки */
+    .swipe-card {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      will-change: transform, opacity;
+      cursor: grab;
+    }
+    .swipe-card:active {
+      cursor: grabbing;
+    }
+    .swipe-card.spring-back {
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .swipe-card.fly-out {
+      transition: transform 0.36s cubic-bezier(0.32, 0, 0.67, 0), opacity 0.32s ease-out;
+    }
+
+    /* Штемпельные печати при свайпе */
+    .stamp-badge {
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.08s linear;
+      letter-spacing: 0.14em;
+      border-width: 3px;
+      border-style: double;
+      text-transform: uppercase;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+    }
+
+    /* Анимация всплывающих дельт шкал */
+    @keyframes floatDelta {
+      0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+      20% { opacity: 1; transform: translateY(0) scale(1); }
+      80% { opacity: 1; transform: translateY(-6px) scale(1); }
+      100% { opacity: 0; transform: translateY(-12px) scale(0.95); }
+    }
+    .delta-pop {
+      animation: floatDelta 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Плавное появление экранов и модалок */
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-enter {
+      animation: fadeSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Аккуратный скроллбар для дашборда и модалок */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #181715;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3A3630;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="desk-surface text-paper selection:bg-brass/30 selection:text-paper">
+
+  <!-- ==================== 1. СТАРТОВЫЙ ЭКРАН (ОБЛОЖКА ДЕЛА) ==================== -->
+  <section id="screen-start" class="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-8 sm:py-12">
+    <div class="w-full max-w-xl animate-enter">
+      <!-- Архивная папка-обложка -->
+      <div class="relative rounded-2xl bg-deskLight border border-deskBorder p-6 sm:p-9 shadow-2xl overflow-hidden">
+        <!-- Декоративная верхняя латунная полоса -->
+        <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-censorRed via-brass to-censorGreen opacity-80"></div>
+
+        <!-- Метка ведомства -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <span class="font-mono text-[11px] sm:text-xs uppercase tracking-widest text-brass">
+            МВД Российской Империи • ГУДП
+          </span>
+          <span class="font-mono text-[11px] px-2.5 py-1 rounded-full bg-desk border border-deskBorder text-paper/75">
+            12 реальных дел • 1865–1876
+          </span>
+        </div>
+
+        <!-- Заголовок -->
+        <h1 class="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-paper leading-[1.12] mb-3">
+          Красный карандаш
+        </h1>
+        <p class="font-serif italic text-lg sm:text-xl text-brass mb-6">
+          Симулятор цензора эпохи Великих реформ
+        </p>
+
+        <!-- Вводка про реформу 6 апреля 1865 -->
+        <div class="space-y-3.5 text-sm sm:text-[15px] leading-relaxed text-paper/80 border-l-2 border-censorRed/70 pl-4 mb-7">
+          <p>
+            <strong class="text-paper font-semibold">6 апреля 1865 года</strong> Александр II утвердил «Временные правила о печати». Предварительную цензуру для столичных изданий и крупных книг заменили <span class="text-paper underline decoration-brass/60 underline-offset-4">карательной</span>: печатай без визы, но за «вредное направление» — три предостережения, арест тиража и суд.
+          </p>
+          <p>
+            Вы — цензор Главного управления по делам печати. Вам предстоит разобрать 12 подлинных дел и удержать равновесие между <strong class="text-paper">спокойствием верхов</strong> и <strong class="text-paper">доверием общества</strong>.
+          </p>
+        </div>
+
+        <!-- Краткая памятка управления -->
+        <div class="grid grid-cols-2 gap-3 mb-7">
+          <div class="rounded-xl bg-desk/80 border border-deskBorder p-3 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-censorRed/15 border border-censorRed/40 flex items-center justify-center text-censorRed font-mono font-bold text-sm shrink-0">
+              ←
+            </div>
+            <div>
+              <div class="text-xs font-mono uppercase text-censorRed font-semibold">Свайп влево</div>
+              <div class="text-xs text-paper/65">Запретить / наказать</div>
+            </div>
+          </div>
+          <div class="rounded-xl bg-desk/80 border border-deskBorder p-3 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-censorGreen/15 border border-censorGreen/40 flex items-center justify-center text-censorGreen font-mono font-bold text-sm shrink-0">
+              →
+            </div>
+            <div>
+              <div class="text-xs font-mono uppercase text-censorGreen font-semibold">Свайп вправо</div>
+              <div class="text-xs text-paper/65">Пропустить в печать</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Кнопки действия -->
+        <div class="flex flex-col sm:flex-row gap-3">
+          <button id="btn-start" type="button" class="flex-1 py-3.5 px-6 rounded-xl bg-censorRed hover:bg-[#cc312c] active:scale-[0.99] text-paper font-semibold text-base shadow-lg shadow-censorRed/25 transition flex items-center justify-center gap-2">
+            <span>Приступить к службе</span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <button id="btn-open-info" type="button" class="py-3.5 px-5 rounded-xl bg-desk hover:bg-deskBorder/50 border border-deskBorder text-paper/85 hover:text-paper font-medium text-sm transition">
+            Справка и источники
+          </button>
+        </div>
+      </div>
+
+      <p class="text-center font-mono text-[11px] text-paper/40 mt-4">
+        Историко-психологический практикум • Свайпы на экране или клавиши ← / →
+      </p>
+    </div>
+  </section>
+
+  <!-- ==================== 2. ИГРОВОЙ ЭКРАН (100dvh, MOBILE-FIRST) ==================== -->
+  <section id="screen-game" class="hidden game-viewport flex flex-col justify-between max-w-xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5">
+    <!-- Шапка: счётчик и 2 шкалы баланса -->
+    <header class="shrink-0 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-censorRed"></span>
+          <span id="case-counter" class="font-mono text-xs sm:text-sm font-semibold text-brass tracking-wide">
+            ДЕЛО 1 / 12
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="crisis-pill" class="hidden font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-censorRed/20 border border-censorRed/50 text-censorRed font-semibold">
+            Кризис
+          </span>
+          <button id="btn-game-info" type="button" class="font-mono text-[11px] text-paper/55 hover:text-paper px-2 py-1 rounded-lg hover:bg-deskLight transition" title="Справка об эпохе">
+            ? Справка
+          </button>
+        </div>
+      </div>
+
+      <!-- Две шкалы баланса -->
+      <div class="grid grid-cols-2 gap-3 bg-deskLight/90 border border-deskBorder rounded-xl p-2.5 sm:p-3">
+        <!-- Шкала 1: Спокойствие верхов -->
+        <div class="relative">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] sm:text-xs font-medium text-paper/80 truncate">Спокойствие верхов</span>
+            <span id="val-top" class="font-mono text-xs font-bold text-paper">50%</span>
+          </div>
+          <div class="h-2 w-full rounded-full bg-desk overflow-hidden border border-deskBorder/80">
+            <div id="bar-top" class="h-full rounded-full bg-brass transition-all duration-500 ease-out" style="width: 50%"></div>
+          </div>
+          <div id="delta-top" class="pointer-events-none absolute -top-1 right-0 font-mono text-xs font-bold"></div>
+        </div>
+
+        <!-- Шкала 2: Доверие печати -->
+        <div class="relative">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] sm:text-xs font-medium text-paper/80 truncate">Доверие печати</span>
+            <span id="val-society" class="font-mono text-xs font-bold text-paper">50%</span>
+          </div>
+          <div class="h-2 w-full rounded-full bg-desk overflow-hidden border border-deskBorder/80">
+            <div id="bar-society" class="h-full rounded-full bg-censorGreen transition-all duration-500 ease-out" style="width: 50%"></div>
+          </div>
+          <div id="delta-society" class="pointer-events-none absolute -top-1 right-0 font-mono text-xs font-bold"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Центральная область: колода карточек -->
+    <main class="relative flex-1 flex items-center justify-center my-3 sm:my-4 min-h-0">
+      <!-- Нижняя (следующая) карточка для глубины колоды -->
+      <div id="card-next" class="absolute w-full max-w-[400px] h-full max-h-[450px] rounded-2xl archival-paper opacity-45 scale-[0.94] translate-y-3 pointer-events-none transition-transform duration-300"></div>
+
+      <!-- Активная карточка дела -->
+      <article id="card-active" class="swipe-card relative w-full max-w-[400px] h-full max-h-[450px] rounded-2xl archival-paper text-ink p-5 sm:p-6 flex flex-col justify-between overflow-hidden">
+        <!-- Штемпель ЗАПРЕТИТЬ (появляется при свайпе влево) -->
+        <div id="stamp-left" class="stamp-badge absolute top-6 right-5 z-20 px-3 py-1 rounded text-censorRed border-censorRed bg-paper/90 rotate-[12deg] text-sm sm:text-base">
+          ЗАПРЕТИТЬ
+        </div>
+
+        <!-- Штемпель В ПЕЧАТЬ (появляется при свайпе вправо) -->
+        <div id="stamp-right" class="stamp-badge absolute top-6 left-5 z-20 px-3 py-1 rounded text-censorGreen border-censorGreen bg-paper/90 -rotate-[12deg] text-sm sm:text-base">
+          В ПЕЧАТЬ
+        </div>
+
+        <!-- Верхняя шапка карточки -->
+        <div>
+          <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-ink/15">
+            <span id="card-num-year" class="font-mono text-xs font-bold text-censorRed tracking-wider">
+              ДЕЛО №01 • 1865 Г.
+            </span>
+            <span id="card-category" class="font-mono text-[10px] sm:text-[11px] px-2 py-0.5 rounded bg-ink/5 border border-ink/15 text-inkMuted truncate max-w-[58%]">
+              Столичный журнал
+            </span>
+          </div>
+
+          <!-- Заголовок и автор -->
+          <h2 id="card-title" class="font-serif text-xl sm:text-2xl font-bold text-ink leading-snug mb-1">
+            Журнал «Современник»
+          </h2>
+          <p id="card-author" class="font-mono text-xs text-inkMuted mb-3.5">
+            Н. А. Некрасов
+          </p>
+
+          <!-- Выдержка / дилемма -->
+          <div class="relative bg-paperDark/65 border border-ink/10 rounded-xl p-3.5 sm:p-4">
+            <p id="card-excerpt" class="text-[13.5px] sm:text-[15px] leading-relaxed text-ink/90">
+              Текст дела...
+            </p>
+          </div>
+        </div>
+
+        <!-- Подсказки действий внизу карточки -->
+        <div class="pt-3 mt-2 border-t border-ink/10 flex items-center justify-between gap-2 text-[11px] font-mono">
+          <div class="flex items-center gap-1.5 text-censorRed font-semibold truncate">
+            <span>←</span>
+            <span id="hint-left" class="truncate">Запретить</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-censorGreen font-semibold truncate text-right">
+            <span id="hint-right" class="truncate">Пропустить</span>
+            <span>→</span>
+          </div>
+        </div>
+      </article>
+    </main>
+
+    <!-- Нижняя панель кнопок (зона большого пальца) -->
+    <footer class="shrink-0 space-y-2">
+      <div class="grid grid-cols-2 gap-3">
+        <button id="btn-left" type="button" class="py-3.5 px-3 rounded-xl bg-deskLight hover:bg-censorRed/20 active:scale-[0.98] border border-censorRed/50 text-paper font-semibold text-sm sm:text-base transition flex items-center justify-center gap-2">
+          <span class="text-censorRed font-mono font-bold">✕</span>
+          <span id="btn-left-label" class="truncate">Запретить</span>
+        </button>
+        <button id="btn-right" type="button" class="py-3.5 px-3 rounded-xl bg-deskLight hover:bg-censorGreen/20 active:scale-[0.98] border border-censorGreen/50 text-paper font-semibold text-sm sm:text-base transition flex items-center justify-center gap-2">
+          <span class="text-censorGreen font-mono font-bold">✓</span>
+          <span id="btn-right-label" class="truncate">В печать</span>
+        </button>
+      </div>
+      <!-- Ненавязчивая подсказка хоткеев на ПК / проекторе -->
+      <p class="hidden md:block text-center font-mono text-[11px] text-paper/40">
+        Клавиатура: <kbd class="px-1.5 py-0.5 rounded bg-deskLight border border-deskBorder text-paper/70">←</kbd> Запретить &nbsp;•&nbsp; <kbd class="px-1.5 py-0.5 rounded bg-deskLight border border-deskBorder text-paper/70">→</kbd> В печать &nbsp;•&nbsp; <kbd class="px-1.5 py-0.5 rounded bg-deskLight border border-deskBorder text-paper/70">Enter</kbd> Далее
+      </p>
+    </footer>
+  </section>
+
+  <!-- ==================== 3. ФИНАЛЬНЫЙ ДАШБОРД-ДОСЬЕ ==================== -->
+  <section id="screen-results" class="hidden min-h-[100dvh] max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+    <div class="space-y-6 animate-enter">
+      <!-- Заголовок досье и Психотип -->
+      <div class="rounded-2xl bg-deskLight border border-deskBorder p-6 sm:p-8 relative overflow-hidden">
+        <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-censorRed via-brass to-censorGreen"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <span class="font-mono text-xs uppercase tracking-widest text-brass">Итоговое досье цензора • 1865–1876</span>
+          <span id="res-crisis-badge" class="font-mono text-xs px-3 py-1 rounded-full bg-censorGreen/15 border border-censorGreen/40 text-censorGreen">
+            Баланс удержан
+          </span>
+        </div>
+        <h2 id="res-archetype-title" class="font-serif text-3xl sm:text-4xl font-bold text-paper mb-3">
+          Прагматик-балансир
+        </h2>
+        <p id="res-archetype-desc" class="text-sm sm:text-base text-paper/80 leading-relaxed max-w-3xl">
+          Описание психотипа...
+        </p>
+      </div>
+
+      <!-- 4 KPI-карточки -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="rounded-2xl bg-deskLight border border-deskBorder p-4 sm:p-5">
+          <div class="font-mono text-[11px] uppercase text-paper/55 mb-1">Совпадение с историей</div>
+          <div class="flex items-baseline gap-2">
+            <span id="kpi-match-pct" class="font-mono text-2xl sm:text-3xl font-bold text-brass">0%</span>
+            <span id="kpi-match-raw" class="font-mono text-xs text-paper/60">0 / 12</span>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-deskLight border border-deskBorder p-4 sm:p-5">
+          <div class="font-mono text-[11px] uppercase text-paper/55 mb-1">Индекс строгости</div>
+          <div class="flex items-baseline gap-2">
+            <span id="kpi-strict-pct" class="font-mono text-2xl sm:text-3xl font-bold text-censorRed">0%</span>
+            <span id="kpi-strict-ref" class="font-mono text-xs text-paper/60">ист. 67%</span>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-deskLight border border-deskBorder p-4 sm:p-5">
+          <div class="font-mono text-[11px] uppercase text-paper/55 mb-1">Итоговый баланс</div>
+          <div class="font-mono text-lg sm:text-xl font-bold text-paper flex items-center gap-2">
+            <span id="kpi-bal-top" class="text-brass">50%</span>
+            <span class="text-paper/30 text-sm">/</span>
+            <span id="kpi-bal-soc" class="text-censorGreen">50%</span>
+          </div>
+          <div class="font-mono text-[10px] text-paper/45 mt-0.5">Верхи / Печать</div>
+        </div>
+        <div class="rounded-2xl bg-deskLight border border-deskBorder p-4 sm:p-5">
+          <div class="font-mono text-[11px] uppercase text-paper/55 mb-1">Кризисы службы</div>
+          <div id="kpi-crises" class="font-mono text-2xl sm:text-3xl font-bold text-paper">0</div>
+          <div id="kpi-crises-sub" class="font-mono text-[10px] text-paper/45 mt-0.5">Вызовов к министру</div>
+        </div>
+      </div>
+
+      <!-- Сравнительная полоса строгости -->
+      <div class="rounded-2xl bg-deskLight border border-deskBorder p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 class="font-serif text-lg sm:text-xl font-bold text-paper">Шкала строгости: ты vs реальные цензоры</h3>
+          <span class="font-mono text-xs text-paper/60">Доля запретов и взысканий</span>
+        </div>
+        <div class="relative pt-6 pb-7">
+          <!-- Полоса -->
+          <div class="h-3 w-full rounded-full bg-gradient-to-r from-censorGreen/70 via-brass/60 to-censorRed/85 border border-deskBorder"></div>
+          <!-- Маркер истории -->
+          <div id="marker-history" class="absolute top-0 -translate-x-1/2 flex flex-col items-center transition-all duration-700" style="left: 67%">
+            <span id="marker-history-label" class="font-mono text-[10px] whitespace-nowrap px-2 py-0.5 rounded bg-desk border border-brass/50 text-brass mb-1">
+              История (67%)
+            </span>
+            <div class="w-0.5 h-4 bg-brass"></div>
+          </div>
+          <!-- Маркер игрока -->
+          <div id="marker-player" class="absolute bottom-0 -translate-x-1/2 flex flex-col items-center transition-all duration-700" style="left: 50%">
+            <div class="w-0.5 h-4 bg-paper"></div>
+            <span id="marker-player-label" class="font-mono text-[10px] whitespace-nowrap px-2 py-0.5 rounded bg-paper text-ink font-bold mt-1">
+              Ты (50%)
+            </span>
+          </div>
+        </div>
+        <div class="flex justify-between font-mono text-[10px] text-paper/45 uppercase">
+          <span>0% — Полная гласность</span>
+          <span>100% — Тотальный запрет</span>
+        </div>
+      </div>
+
+      <!-- Две SVG-диаграммы: Траектория (1865-1876) и 2D Матрица -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        <!-- График траектории -->
+        <div class="rounded-2xl bg-deskLight border border-deskBorder p-5 sm:p-6 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="font-serif text-lg sm:text-xl font-bold text-paper">Траектория службы (1865 → 1876)</h3>
+              <p class="font-mono text-[11px] text-paper/55">Динамика шкал по всем 12 делам</p>
+            </div>
+            <div class="flex items-center gap-3 font-mono text-[10px]">
+              <span class="flex items-center gap-1 text-brass"><span class="w-2.5 h-0.5 bg-brass inline-block"></span>Верхи</span>
+              <span class="flex items-center gap-1 text-censorGreen"><span class="w-2.5 h-0.5 bg-censorGreen inline-block"></span>Печать</span>
+            </div>
+          </div>
+          <div id="svg-trajectory-wrap" class="w-full overflow-hidden"></div>
+        </div>
+
+        <!-- 2D Координатная матрица -->
+        <div class="rounded-2xl bg-deskLight border border-deskBorder p-5 sm:p-6 flex flex-col">
+          <div class="mb-4">
+            <h3 class="font-serif text-lg sm:text-xl font-bold text-paper">Матрица цензорского выбора</h3>
+            <p class="font-mono text-[11px] text-paper/55">Позиция игрока относительно ГУДП (1865–1876)</p>
+          </div>
+          <div id="svg-matrix-wrap" class="w-full flex items-center justify-center"></div>
+        </div>
+      </div>
+
+      <!-- Аналитика психологических ловушек -->
+      <div class="rounded-2xl bg-deskLight border border-deskBorder p-5 sm:p-6">
+        <h3 class="font-serif text-xl font-bold text-paper mb-1">Психологические и философские ловушки</h3>
+        <p class="font-mono text-xs text-paper/55 mb-5">Где вы переиграли бюрократическую систему, а где повторили её паттерн</p>
+        <div id="traps-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+      </div>
+
+      <!-- Полный раскрывающийся реестр всех 12 дел -->
+      <div class="rounded-2xl bg-deskLight border border-deskBorder p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="font-serif text-xl font-bold text-paper">Реестр всех 12 дел и источники</h3>
+            <p class="font-mono text-xs text-paper/55">Нажмите на дело, чтобы увидеть исторический разбор</p>
+          </div>
+          <button id="btn-toggle-all-cases" type="button" class="font-mono text-xs px-3 py-1.5 rounded-lg bg-desk border border-deskBorder text-paper/75 hover:text-paper transition">
+            Развернуть все
+          </button>
+        </div>
+        <div id="registry-list" class="space-y-2.5"></div>
+      </div>
+
+      <!-- Кнопки финала -->
+      <div class="flex flex-col sm:flex-row gap-3 pb-6">
+        <button id="btn-restart" type="button" class="flex-1 py-3.5 px-6 rounded-xl bg-censorRed hover:bg-[#cc312c] text-paper font-semibold text-base shadow-lg shadow-censorRed/20 transition">
+          Пройти службу заново
+        </button>
+        <button id="btn-copy-summary" type="button" class="flex-1 py-3.5 px-6 rounded-xl bg-deskLight hover:bg-deskBorder/50 border border-deskBorder text-paper font-semibold text-base transition">
+          Скопировать итог досье
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== МОДАЛКА: РАЗБОР ДЕЛА ПОСЛЕ СВАЙПА ==================== -->
+  <div id="modal-review" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-lg rounded-t-2xl sm:rounded-2xl bg-deskLight border-t sm:border border-deskBorder p-5 sm:p-7 shadow-2xl max-h-[90dvh] overflow-y-auto animate-enter">
+      <!-- Бейдж совпадения -->
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <span id="rev-match-badge" class="font-mono text-xs font-bold uppercase px-2.5 py-1 rounded-md">
+          Совпало с историей
+        </span>
+        <span id="rev-year" class="font-mono text-xs text-paper/55">1865 г.</span>
+      </div>
+
+      <h3 id="rev-title" class="font-serif text-xl sm:text-2xl font-bold text-paper mb-2">
+        Заголовок дела
+      </h3>
+
+      <!-- Уведомление о кризисе (если случился на этом ходе) -->
+      <div id="rev-crisis-box" class="hidden mb-4 p-3 rounded-xl bg-censorRed/15 border border-censorRed/50 text-xs sm:text-sm text-paper">
+        <strong class="text-censorRed font-mono uppercase block mb-0.5">⚠ Кризис управления</strong>
+        <span id="rev-crisis-text"></span>
+      </div>
+
+      <!-- Сравнение выбора -->
+      <div class="grid grid-cols-2 gap-2.5 mb-4 text-xs font-mono">
+        <div class="rounded-xl bg-desk border border-deskBorder p-2.5">
+          <div class="text-paper/45 mb-0.5">Ваш вердикт</div>
+          <div id="rev-player-choice" class="font-semibold text-paper">Запретить</div>
+        </div>
+        <div class="rounded-xl bg-desk border border-deskBorder p-2.5">
+          <div class="text-paper/45 mb-0.5">Реальность</div>
+          <div id="rev-real-choice" class="font-semibold text-brass">Запрещено</div>
+        </div>
+      </div>
+
+      <!-- Как было на самом деле -->
+      <div class="mb-4">
+        <div class="font-mono text-[11px] uppercase text-paper/50 mb-1">Исторический факт</div>
+        <p id="rev-history" class="text-sm sm:text-[15px] leading-relaxed text-paper/90"></p>
+      </div>
+
+      <!-- Психологический / философский механизм -->
+      <div class="rounded-xl bg-brass/10 border border-brass/35 p-3.5 mb-4">
+        <div class="font-mono text-[10px] uppercase tracking-wider text-brass font-bold mb-1">
+          Психологический / философский механизм
+        </div>
+        <div id="rev-concept-title" class="font-serif font-bold text-paper text-base mb-1"></div>
+        <p id="rev-concept-desc" class="text-xs sm:text-sm text-paper/80 leading-relaxed"></p>
+      </div>
+
+      <!-- Источник -->
+      <div class="font-mono text-[11px] text-paper/50 mb-5">
+        Источник: <span id="rev-source" class="text-paper/75"></span>
+      </div>
+
+      <!-- Кнопка Далее -->
+      <button id="btn-next-case" type="button" class="w-full py-3.5 px-5 rounded-xl bg-paper hover:bg-white text-ink font-semibold text-base transition flex items-center justify-center gap-2">
+        <span id="btn-next-label">Следующее дело</span>
+        <span aria-hidden="true">→</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== МОДАЛКА: СПРАВКА ОБ ЭПОХЕ И ИСТОЧНИКАХ ==================== -->
+  <div id="modal-info" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-deskLight border border-deskBorder p-6 sm:p-7 shadow-2xl max-h-[88dvh] overflow-y-auto animate-enter">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-serif text-2xl font-bold text-paper">Реформа печати 1865 года</h3>
+        <button id="btn-close-info" type="button" class="w-8 h-8 rounded-lg bg-desk border border-deskBorder text-paper/70 hover:text-paper flex items-center justify-center">✕</button>
+      </div>
+      <div class="space-y-3.5 text-sm leading-relaxed text-paper/80">
+        <p>
+          <strong class="text-paper">6 апреля 1865 года</strong> в Российской империи были приняты «Временные правила о печати». Впервые в истории страны столичные периодические издания, а также оригинальные книги объёмом свыше <strong>10 печатных листов</strong> (и переводные свыше <strong>20 листов</strong>) освобождались от предварительной цензуры.
+        </p>
+        <p>
+          Однако свобода оказалась двойственной: вместо предварительного запрета вводилась система <strong>карательной цензуры</strong> — предостережения (три предостережения вели к приостановке издания), арест уже отпечатанного тиража и судебное преследование. Это породило феномены <em>самоцензуры редакций</em> и расцвет <em>эзопова языка</em> в русской литературе.
+        </p>
+        <div class="pt-3 border-t border-deskBorder">
+          <div class="font-mono text-xs uppercase text-brass mb-2">Основные источники проекта</div>
+          <ul class="space-y-1.5 text-xs text-paper/75 list-disc pl-4">
+            <li><strong>ПСЗРИ</strong>, собрание II, т. 40, № 41988 — «Временные правила о печати» от 6 апреля 1865 г.</li>
+            <li><strong>А. В. Никитенко</strong> — «Дневник» (записки цензора и члена Главного управления по делам печати).</li>
+            <li><strong>М. К. Лемке</strong> — «Эпоха цензурных реформ 1859–1865 годов».</li>
+            <li><strong>А. М. Скабичевский</strong> — «Очерки истории русской цензуры (1700–1863)» и архивные материалы С.-Петербургского цензурного комитета.</li>
+          </ul>
+        </div>
+      </div>
+      <button id="btn-close-info-bottom" type="button" class="mt-6 w-full py-3 rounded-xl bg-desk hover:bg-deskBorder/50 border border-deskBorder text-paper font-medium text-sm transition">
+        Закрыть справку
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== ТОСТ-УВЕДОМЛЕНИЕ ==================== -->
+  <div id="toast" class="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-paper text-ink font-mono text-xs font-semibold shadow-xl opacity-0 translate-y-3 transition-all duration-300">
+    Скопировано в буфер обмена
+  </div>
+
+  <!-- ==================== JAVASCRIPT (VANILLA ES6, БЕЗ ЗАВИСИМОСТЕЙ) ==================== -->
+  <script>
+    /**
+     * =========================================================================
+     * МАССИВ ИСТОРИЧЕСКИХ ДЕЛ (CASES)
+     * Вы можете легко редактировать тексты, годы, дельты и источники прямо здесь.
+     * realVerdict: 'left' (запрет / взыскание) или 'right' (пропущено в печать)
+     * trapGroup: категория для итоговой аналитики психологических ловушек
+     * formalAxis: 'formal' (формализм/буква закона) или 'sense' (смысл/интуиция)
+     * =========================================================================
+     */
+    const CASES = [
+      {
+        id: 1,
+        year: '1865',
+        category: 'Столичный журнал',
+        title: 'Журнал «Современник»',
+        author: 'Н. А. Некрасов, Ю. Г. Жуковский',
+        excerpt: 'Очередной номер выходит с резкой полемикой о бедности крестьян и половинчатости реформ. Редакция пользуется отменой предварительной цензуры и пишет на грани допустимого.',
+        leftAction: { label: 'Предостеречь', topDelta: 14, societyDelta: -12 },
+        rightAction: { label: 'Пропустить', topDelta: -14, societyDelta: 12 },
+        realVerdict: 'left',
+        realHistory: 'В 1865 году журнал получил два предостережения, а после покушения Д. Каракозова на императора в апреле 1866 года «Современник» был закрыт навсегда личным повелением.',
+        conceptTitle: 'Эффект закручивания гаек при кризисе',
+        conceptDesc: 'В момент политического шока власть мгновенно сворачивает либеральные правила и переходит к показательным запретам.',
+        trapGroup: 'Формализм и кризис',
+        formalAxis: 'formal',
+        source: 'Постановления Главного управления по делам печати, 1865–1866 гг.'
+      },
+      {
+        id: 2,
+        year: '1865',
+        category: 'Столичный журнал',
+        title: 'Журнал «Русское слово»',
+        author: 'Д. И. Писарев, В. А. Зайцев',
+        excerpt: 'Дерзкие статьи нигилистов открыто отрицают традиционную мораль, эстетику и авторитеты. Молодёжь зачитывается журналом, а консервативная пресса требует немедленной расправы.',
+        leftAction: { label: 'Приостановить', topDelta: 15, societyDelta: -14 },
+        rightAction: { label: 'Оставить в печати', topDelta: -15, societyDelta: 14 },
+        realVerdict: 'left',
+        realHistory: 'Журнал получил третье предостережение и был приостановлен на 5 месяцев, а в 1866 году окончательно закрыт вместе с «Современником».',
+        conceptTitle: 'Эффект запретного плода и радикализация',
+        conceptDesc: 'Закрытие легальной трибуны не уничтожает идеи — оно выталкивает молодёжь в подпольные кружки и радикализирует протест.',
+        trapGroup: 'Формализм и кризис',
+        formalAxis: 'formal',
+        source: 'М. К. Лемке. «Эпоха цензурных реформ 1859–1865 гг.»'
+      },
+      {
+        id: 3,
+        year: '1866',
+        category: 'Книга > 10 печ. листов',
+        title: '«Рефлексы головного мозга»',
+        author: 'И. М. Сеченов',
+        excerpt: 'Физиолог доказывает, что человеческая психика и воля имеют материальную природу. Цензурный комитет усматривает в этом «подрыв нравственных основ и бессмертия души».',
+        leftAction: { label: 'Арестовать тираж', topDelta: 12, societyDelta: -15 },
+        rightAction: { label: 'Допустить к читателю', topDelta: -10, societyDelta: 14 },
+        realVerdict: 'right',
+        realHistory: 'Тираж сначала арестовали и передали дело в суд, но прокурор не нашёл состава преступления. В 1867 году преследование прекратили, и книга свободно дошла до читателей.',
+        conceptTitle: 'Конфликт научной парадигмы и идеологии',
+        conceptDesc: 'Охранительная система часто воспринимает научный материализм как политическую угрозу, но в открытом суде 1864 года такие обвинения рассыпаются.',
+        trapGroup: 'Когнитивная слепота',
+        formalAxis: 'sense',
+        source: 'Дело С.-Петербургского цензурного комитета о книге И. М. Сеченова, 1866–1867 гг.'
+      },
+      {
+        id: 4,
+        year: '1866',
+        category: 'Столичная газета',
+        title: '«Московские ведомости»',
+        author: 'М. Н. Катков',
+        excerpt: 'Верный охранитель и консерватор Катков позволяет себе публично раскритиковать политику министра внутренних дел П. А. Валуева. Формально он «свой», но тон недопустимо независим.',
+        leftAction: { label: 'Вынести предостережение', topDelta: 12, societyDelta: -10 },
+        rightAction: { label: 'Простить «своему»', topDelta: -12, societyDelta: 8 },
+        realVerdict: 'left',
+        realHistory: 'Министр Валуев вынес «Московским ведомостям» официальное предостережение и временно приостановил газету — цензура покарала даже главного консерватора страны.',
+        conceptTitle: 'Нетерпимость бюрократии к любой автономии',
+        conceptDesc: 'Для административной машины опасен не только радикал, но и лояльный союзник, претендующий на собственный голос.',
+        trapGroup: 'Формализм и кризис',
+        formalAxis: 'formal',
+        source: 'Дневник министра внутренних дел П. А. Валуева, весна 1866 г.'
+      },
+      {
+        id: 5,
+        year: '1869',
+        category: 'Книга > 10 печ. листов',
+        title: '«Положение рабочего класса в России»',
+        author: 'В. В. Берви-Флеровский',
+        excerpt: 'Мрачное исследование нищеты и бесправия рабочих по всей империи. Однако текст написан тяжёлым, сухим языком цифр, таблиц и экономической статистики.',
+        leftAction: { label: 'Запретить книгу', topDelta: 10, societyDelta: -10 },
+        rightAction: { label: 'Пропустить как науку', topDelta: -8, societyDelta: 12 },
+        realVerdict: 'right',
+        realHistory: 'Цензор счёл том слишком скучным и специальным для широкой публики и пропустил его. Книга мгновенно стала настольной библией народников.',
+        conceptTitle: 'Когнитивная слепота бюрократии',
+        conceptDesc: 'Цензор реагирует на эмоциональный тон и лозунги, но часто не замечает взрывной силы, скрытой за сухими таблицами.',
+        trapGroup: 'Когнитивная слепота',
+        formalAxis: 'sense',
+        source: 'А. В. Никитенко. «Дневник»; материалы СПб. цензурного комитета, 1869 г.'
+      },
+      {
+        id: 6,
+        year: '1869–1870',
+        category: 'Литературный журнал',
+        title: '«История одного города»',
+        author: 'М. Е. Салтыков-Щедрин',
+        excerpt: 'Гротескная хроника вымышленного города Глупова с градоначальниками Органчиком и Угрюм-Бурчеевым. Прямых имён нет, но каждый читатель узнаёт имперскую бюрократию.',
+        leftAction: { label: 'Вырезать сатиру', topDelta: 12, societyDelta: -15 },
+        rightAction: { label: 'Пропустить «летопись»', topDelta: -12, societyDelta: 15 },
+        realVerdict: 'right',
+        realHistory: 'Несмотря на возмущение консерваторов, сатира вышла в «Отечественных записках» (с отдельными правками): формально придраться к «старинной летописи» было почти невозможно.',
+        conceptTitle: 'Эзопов язык против формальной цензуры',
+        conceptDesc: 'Чем жёстче внешние рамки, тем изобретательнее метафора. Читатель и автор начинают понимать друг друга с полуслова, минуя цензора.',
+        trapGroup: 'Эзопов язык',
+        formalAxis: 'sense',
+        source: '«Отечественные записки», 1869–1870 гг.; переписка М. Е. Салтыкова-Щедрина.'
+      },
+      {
+        id: 7,
+        year: '1871',
+        category: 'Книга > 10 печ. листов',
+        title: '«Азбука социальных наук»',
+        author: 'В. В. Берви-Флеровский',
+        excerpt: 'Тот же автор, что и в 1869 году, но теперь он изложил свои критические взгляды простым, ясным и популярным языком — специально для студентов и рабочих.',
+        leftAction: { label: 'Арестовать и сжечь', topDelta: 14, societyDelta: -14 },
+        rightAction: { label: 'Пропустить в продажу', topDelta: -16, societyDelta: 14 },
+        realVerdict: 'left',
+        realHistory: 'На этот раз тираж был немедленно арестован и уничтожен. Власть испугалась не новизны идей, а их доступности для массовой аудитории.',
+        conceptTitle: 'Страх перед доступностью языка',
+        conceptDesc: 'В глазах цензуры опасна не сама радикальная мысль, а её перевод с академического языка на понятный простому читателю.',
+        trapGroup: 'Когнитивная слепота',
+        formalAxis: 'formal',
+        source: 'Определение Комитета министров об уничтожении тиража, 1871 г.'
+      },
+      {
+        id: 8,
+        year: '1871–1872',
+        category: 'Роман в журнале',
+        title: 'Глава «У Тихона» («Бесы»)',
+        author: 'Ф. М. Достоевский',
+        excerpt: 'Ключевая, шокирующая исповедь Ставрогина о преступлении против ребёнка. Достоевский приносит рукопись в «Русский вестник» — но даже до государственного цензора дело ещё не дошло.',
+        leftAction: { label: 'Отказать в печати', topDelta: 10, societyDelta: -10 },
+        rightAction: { label: 'Напечатать главу', topDelta: -12, societyDelta: 12 },
+        realVerdict: 'left',
+        realHistory: 'Главу не пропустил сам редактор М. Н. Катков, опасаясь скандала и санкций. При жизни Достоевского «У Тихона» так и не была опубликована.',
+        conceptTitle: 'Самоцензура сильнее государственного цензора',
+        conceptDesc: 'Главный психологический эффект карательной реформы 1865 года: страх разорения заставляет редакторов резать тексты жёстче, чем это делал бы чиновник.',
+        trapGroup: 'Самоцензура',
+        formalAxis: 'formal',
+        source: 'Переписка Ф. М. Достоевского с М. Н. Катковым и Н. А. Любимовым, 1871–1872 гг.'
+      },
+      {
+        id: 9,
+        year: '1872',
+        category: 'Перевод > 20 печ. листов',
+        title: '«Капитал» (том I)',
+        author: 'Карл Маркс',
+        excerpt: 'Первый в мире перевод немецкого экономического трактата о прибавочной стоимости. Объём превышает 20 печатных листов — книга идёт без предварительной цензуры, но тираж можно арестовать.',
+        leftAction: { label: 'Арестовать тираж', topDelta: 12, societyDelta: -10 },
+        rightAction: { label: 'Пропустить в продажу', topDelta: -8, societyDelta: 12 },
+        realVerdict: 'right',
+        realHistory: 'Цензор Д. Скуратов пропустил том с легендарной резолюцией: «Немногие прочтут и ещё меньше поймут». Россия стала первой страной, издавшей перевод «Капитала».',
+        conceptTitle: 'Иллюзия безопасности сложного текста',
+        conceptDesc: 'Цензор недооценил долгосрочное влияние фундаментальной теории, приняв интеллектуальную сложность за политическую безвредность.',
+        trapGroup: 'Когнитивная слепота',
+        formalAxis: 'sense',
+        source: 'Доклад цензора Д. Скуратова в С.-Петербургский цензурный комитет, март 1872 г.'
+      },
+      {
+        id: 10,
+        year: '1873',
+        category: 'Сатирический журнал',
+        title: 'Журнал «Искра»',
+        author: 'В. С. Курочкин',
+        excerpt: 'Еженедельные карикатуры и едкие фельетоны высмеивают взяточничество и глупость чиновников. Прямых призывов к бунту нет, но ирония разъедает авторитет власти.',
+        leftAction: { label: 'Закрыть журнал', topDelta: 14, societyDelta: -14 },
+        rightAction: { label: 'Терпеть карикатуры', topDelta: -14, societyDelta: 14 },
+        realVerdict: 'left',
+        realHistory: 'После череды предостережений, штрафов и вырезанных страниц в 1873 году «Искра» была окончательно закрыта.',
+        conceptTitle: 'Предел терпимости власти к иронии',
+        conceptDesc: 'Смех лишает власть сакральности быстрее, чем серьёзный трактат. Эзопов язык работает ровно до тех пор, пока система готова делать вид, что не понимает намёка.',
+        trapGroup: 'Эзопов язык',
+        formalAxis: 'formal',
+        source: 'Архив Главного управления по делам печати, 1873 г.'
+      },
+      {
+        id: 11,
+        year: '1874',
+        category: 'Газета-журнал',
+        title: '«Гражданин» (цитата императора)',
+        author: 'Редактор Ф. М. Достоевский',
+        excerpt: 'В статье князя В. Мещерского процитированы слова самого императора Александра II. Смысл абсолютно лояльный, но редакция забыла получить формальную визу министра императорского двора.',
+        leftAction: { label: 'Наказать по уставу', topDelta: 10, societyDelta: -12 },
+        rightAction: { label: 'Закрыть глаза', topDelta: -12, societyDelta: 10 },
+        realVerdict: 'left',
+        realHistory: 'Суд признал формальное нарушение цензурного устава: Достоевского оштрафовали на 25 рублей и приговорили к двум суткам ареста на гауптвахте на Сенной площади.',
+        conceptTitle: 'Абсурд формализма (буква важнее смысла)',
+        conceptDesc: 'Бюрократическая процедура начинает жить собственной жизнью: нарушение регламента карается даже тогда, когда текст абсолютно лоялен.',
+        trapGroup: 'Формализм и кризис',
+        formalAxis: 'formal',
+        source: 'Приговор С.-Петербургского окружного суда по делу редактора «Гражданина», 1874 г.'
+      },
+      {
+        id: 12,
+        year: '1876',
+        category: 'Поэма в журнале',
+        title: '«Пир на весь мир» («Кому на Руси жить хорошо»)',
+        author: 'Н. А. Некрасов',
+        excerpt: 'Финальная часть знаменитой поэмы подана в ноябрьский номер «Отечественных записок». Внутри — горькие социальные песни о крестьянской доле и «Русь немая».',
+        leftAction: { label: 'Вырезать из номера', topDelta: 15, societyDelta: -15 },
+        rightAction: { label: 'Пропустить поэму', topDelta: -15, societyDelta: 15 },
+        realVerdict: 'left',
+        realHistory: 'Глава была вырезана цензурой и не вышла при жизни Некрасова. Но рукописные списки поэмы мгновенно разошлись по всей России с ещё большим резонансом.',
+        conceptTitle: 'Эффект Стрейзанд XIX века',
+        conceptDesc: 'Попытка вырезать текст у популярного автора превращает запрет в лучшую рекламу и запускает неконтролируемое распространение в списках.',
+        trapGroup: 'Эзопов язык',
+        formalAxis: 'formal',
+        source: 'Материалы цензурного комитета по ноябрьскому номеру «Отечественных записок», 1876 г.'
+      }
+    ];
+
+    /* =========================================================================
+       СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+       ========================================================================= */
+    const state = {
+      index: 0,
+      top: 50,
+      society: 50,
+      crises: [], // { caseIndex, year, type: 'top' | 'society', text }
+      history: [], // { caseId, choice: 'left'|'right', matched, topAfter, societyAfter }
+      trajectory: [{ label: 'Старт', top: 50, society: 50, crisis: false }],
+      isReviewOpen: false,
+      isAnimating: false
+    };
+
+    /* =========================================================================
+       DOM-ЭЛЕМЕНТЫ
+       ========================================================================= */
+    const screens = {
+      start: document.getElementById('screen-start'),
+      game: document.getElementById('screen-game'),
+      results: document.getElementById('screen-results')
+    };
+
+    const el = {
+      counter: document.getElementById('case-counter'),
+      crisisPill: document.getElementById('crisis-pill'),
+      valTop: document.getElementById('val-top'),
+      barTop: document.getElementById('bar-top'),
+      deltaTop: document.getElementById('delta-top'),
+      valSociety: document.getElementById('val-society'),
+      barSociety: document.getElementById('bar-society'),
+      deltaSociety: document.getElementById('delta-society'),
+
+      cardActive: document.getElementById('card-active'),
+      cardNext: document.getElementById('card-next'),
+      stampLeft: document.getElementById('stamp-left'),
+      stampRight: document.getElementById('stamp-right'),
+      cardNumYear: document.getElementById('card-num-year'),
+      cardCategory: document.getElementById('card-category'),
+      cardTitle: document.getElementById('card-title'),
+      cardAuthor: document.getElementById('card-author'),
+      cardExcerpt: document.getElementById('card-excerpt'),
+      hintLeft: document.getElementById('hint-left'),
+      hintRight: document.getElementById('hint-right'),
+      btnLeft: document.getElementById('btn-left'),
+      btnRight: document.getElementById('btn-right'),
+      btnLeftLabel: document.getElementById('btn-left-label'),
+      btnRightLabel: document.getElementById('btn-right-label'),
+
+      modalReview: document.getElementById('modal-review'),
+      revMatchBadge: document.getElementById('rev-match-badge'),
+      revYear: document.getElementById('rev-year'),
+      revTitle: document.getElementById('rev-title'),
+      revCrisisBox: document.getElementById('rev-crisis-box'),
+      revCrisisText: document.getElementById('rev-crisis-text'),
+      revPlayerChoice: document.getElementById('rev-player-choice'),
+      revRealChoice: document.getElementById('rev-real-choice'),
+      revHistory: document.getElementById('rev-history'),
+      revConceptTitle: document.getElementById('rev-concept-title'),
+      revConceptDesc: document.getElementById('rev-concept-desc'),
+      revSource: document.getElementById('rev-source'),
+      btnNextCase: document.getElementById('btn-next-case'),
+      btnNextLabel: document.getElementById('btn-next-label'),
+
+      modalInfo: document.getElementById('modal-info'),
+      toast: document.getElementById('toast')
+    };
+
+    /* =========================================================================
+       НАВИГАЦИЯ МЕЖДУ ЭКРАНАМИ
+       ========================================================================= */
+    function showScreen(name) {
+      Object.values(screens).forEach(s => s.classList.add('hidden'));
+      screens[name].classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    function resetGame() {
+      state.index = 0;
+      state.top = 50;
+      state.society = 50;
+      state.crises = [];
+      state.history = [];
+      state.trajectory = [{ label: 'Старт', top: 50, society: 50, crisis: false }];
+      state.isReviewOpen = false;
+      state.isAnimating = false;
+
+      el.crisisPill.classList.add('hidden');
+      updateBarsUI();
+      renderCurrentCard();
+      showScreen('game');
+    }
+
+    /* =========================================================================
+       ОТРИСОВКА КАРТОЧКИ И ШКАЛ
+       ========================================================================= */
+    function updateBarsUI(topDelta = 0, socDelta = 0) {
+      el.valTop.textContent = `${state.top}%`;
+      el.barTop.style.width = `${state.top}%`;
+      el.barTop.className = `h-full rounded-full transition-all duration-500 ease-out ${state.top <= 15 ? 'bg-censorRed' : 'bg-brass'}`;
+
+      el.valSociety.textContent = `${state.society}%`;
+      el.barSociety.style.width = `${state.society}%`;
+      el.barSociety.className = `h-full rounded-full transition-all duration-500 ease-out ${state.society <= 15 ? 'bg-censorRed' : 'bg-censorGreen'}`;
+
+      if (topDelta !== 0) showDelta(el.deltaTop, topDelta);
+      if (socDelta !== 0) showDelta(el.deltaSociety, socDelta);
+    }
+
+    function showDelta(target, val) {
+      target.classList.remove('delta-pop');
+      void target.offsetWidth; // reflow для перезапуска анимации
+      target.textContent = val > 0 ? `+${val}` : `${val}`;
+      target.className = `pointer-events-none absolute -top-1 right-0 font-mono text-xs font-bold delta-pop ${val > 0 ? 'text-censorGreen' : 'text-censorRed'}`;
+    }
+
+    function renderCurrentCard() {
+      const c = CASES[state.index];
+      if (!c) return;
+
+      el.counter.textContent = `ДЕЛО ${state.index + 1} / ${CASES.length}`;
+      el.cardNumYear.textContent = `ДЕЛО №${String(c.id).padStart(2, '0')} • ${c.year} Г.`;
+      el.cardCategory.textContent = c.category;
+      el.cardTitle.textContent = c.title;
+      el.cardAuthor.textContent = c.author;
+      el.cardExcerpt.textContent = c.excerpt;
+      el.hintLeft.textContent = c.leftAction.label;
+      el.hintRight.textContent = c.rightAction.label;
+      el.btnLeftLabel.textContent = c.leftAction.label;
+      el.btnRightLabel.textContent = c.rightAction.label;
+
+      // Сброс трансформации карточки
+      el.cardActive.classList.remove('fly-out', 'spring-back');
+      el.cardActive.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+      el.cardActive.style.opacity = '1';
+      el.stampLeft.style.opacity = '0';
+      el.stampRight.style.opacity = '0';
+
+      // Показываем/скрываем подложку следующей карточки
+      if (state.index < CASES.length - 1) {
+        el.cardNext.classList.remove('hidden');
+      } else {
+        el.cardNext.classList.add('hidden');
+      }
+    }
+
+    /* =========================================================================
+       ФИЗИКА СВАЙПА (POINTER EVENTS — РАБОТАЕТ НА TOUCH И МЫШИ)
+       ========================================================================= */
+    let isDragging = false;
+    let startX = 0;
+    let currentX = 0;
+    const SWIPE_THRESHOLD = 85;
+
+    el.cardActive.addEventListener('pointerdown', (e) => {
+      if (state.isReviewOpen || state.isAnimating) return;
+      isDragging = true;
+      startX = e.clientX;
+      currentX = 0;
+      el.cardActive.classList.remove('spring-back', 'fly-out');
+      el.cardActive.setPointerCapture(e.pointerId);
+    });
+
+    el.cardActive.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      currentX = e.clientX - startX;
+      const rotate = currentX * 0.045;
+      el.cardActive.style.transform = `translate3d(${currentX}px, ${Math.abs(currentX) * 0.04}px, 0) rotate(${rotate}deg)`;
+
+      // Проявление штемпелей
+      const progress = Math.min(Math.abs(currentX) / SWIPE_THRESHOLD, 1);
+      if (currentX < 0) {
+        el.stampLeft.style.opacity = String(progress);
+        el.stampRight.style.opacity = '0';
+      } else if (currentX > 0) {
+        el.stampRight.style.opacity = String(progress);
+        el.stampLeft.style.opacity = '0';
+      } else {
+        el.stampLeft.style.opacity = '0';
+        el.stampRight.style.opacity = '0';
+      }
+    });
+
+    function endDrag(e) {
+      if (!isDragging) return;
+      isDragging = false;
+      try { el.cardActive.releasePointerCapture(e.pointerId); } catch (_) {}
+
+      if (currentX <= -SWIPE_THRESHOLD) {
+        commitChoice('left');
+      } else if (currentX >= SWIPE_THRESHOLD) {
+        commitChoice('right');
+      } else {
+        // Пружинный возврат
+        el.cardActive.classList.add('spring-back');
+        el.cardActive.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+        el.stampLeft.style.opacity = '0';
+        el.stampRight.style.opacity = '0';
+      }
+    }
+
+    el.cardActive.addEventListener('pointerup', endDrag);
+    el.cardActive.addEventListener('pointercancel', endDrag);
+
+    /* =========================================================================
+       ОБРАБОТКА ВЫБОРА И ОТКРЫТИЕ РАЗБОРА
+       ========================================================================= */
+    function commitChoice(direction) {
+      if (state.isReviewOpen || state.isAnimating) return;
+      state.isAnimating = true;
+
+      const c = CASES[state.index];
+      const action = direction === 'left' ? c.leftAction : c.rightAction;
+
+      // Показываем штемпель и уводим карточку за экран
+      el.stampLeft.style.opacity = direction === 'left' ? '1' : '0';
+      el.stampRight.style.opacity = direction === 'right' ? '1' : '0';
+      el.cardActive.classList.add('fly-out');
+      const flyX = direction === 'left' ? -window.innerWidth * 0.9 : window.innerWidth * 0.9;
+      const flyRot = direction === 'left' ? -22 : 22;
+      el.cardActive.style.transform = `translate3d(${flyX}px, 30px, 0) rotate(${flyRot}deg)`;
+      el.cardActive.style.opacity = '0';
+
+      // Расчёт шкал и проверка кризиса
+      let nextTop = state.top + action.topDelta;
+      let nextSoc = state.society + action.societyDelta;
+      let crisisMessage = '';
+
+      if (nextTop <= 0) {
+        nextTop = 5;
+        crisisMessage = 'Вызов к министру внутренних дел П. А. Валуеву! Вашу мягкость сочли опасной — но служба продолжается под строгим надзором.';
+        state.crises.push({ caseIndex: state.index, year: c.year, type: 'top', text: crisisMessage });
+      }
+      if (nextSoc <= 0) {
+        nextSoc = 5;
+        crisisMessage = 'Печать ушла в подполье! Легальная журналистика парализована, рукописные списки и слухи вышли из-под контроля.';
+        state.crises.push({ caseIndex: state.index, year: c.year, type: 'society', text: crisisMessage });
+      }
+
+      state.top = Math.min(100, Math.max(5, nextTop));
+      state.society = Math.min(100, Math.max(5, nextSoc));
+
+      if (state.crises.length > 0) {
+        el.crisisPill.classList.remove('hidden');
+      }
+
+      const matched = direction === c.realVerdict;
+      state.history.push({
+        caseId: c.id,
+        choice: direction,
+        matched,
+        topAfter: state.top,
+        societyAfter: state.society
+      });
+      state.trajectory.push({
+        label: c.year.slice(0, 4),
+        top: state.top,
+        society: state.society,
+        crisis: Boolean(crisisMessage)
+      });
+
+      updateBarsUI(action.topDelta, action.societyDelta);
+
+      // Открываем модалку исторического разбора
+      setTimeout(() => {
+        openReviewModal(c, direction, matched, crisisMessage);
+        state.isAnimating = false;
+      }, 280);
+    }
+
+    function openReviewModal(c, direction, matched, crisisMessage) {
+      state.isReviewOpen = true;
+
+      if (matched) {
+        el.revMatchBadge.textContent = '✓ Совпало с историей';
+        el.revMatchBadge.className = 'font-mono text-xs font-bold uppercase px-2.5 py-1 rounded-md bg-censorGreen/20 border border-censorGreen/50 text-censorGreen';
+      } else {
+        el.revMatchBadge.textContent = '✕ Против истории';
+        el.revMatchBadge.className = 'font-mono text-xs font-bold uppercase px-2.5 py-1 rounded-md bg-censorRed/20 border border-censorRed/50 text-censorRed';
+      }
+
+      el.revYear.textContent = `${c.year} г.`;
+      el.revTitle.textContent = c.title;
+      el.revPlayerChoice.textContent = direction === 'left' ? c.leftAction.label : c.rightAction.label;
+      el.revRealChoice.textContent = c.realVerdict === 'left' ? 'Запрет / взыскание' : 'Пропущено в печать';
+      el.revHistory.textContent = c.realHistory;
+      el.revConceptTitle.textContent = c.conceptTitle;
+      el.revConceptDesc.textContent = c.conceptDesc;
+      el.revSource.textContent = c.source;
+
+      if (crisisMessage) {
+        el.revCrisisBox.classList.remove('hidden');
+        el.revCrisisText.textContent = crisisMessage;
+      } else {
+        el.revCrisisBox.classList.add('hidden');
+      }
+
+      el.btnNextLabel.textContent = state.index === CASES.length - 1 ? 'Открыть итоговое досье' : 'Следующее дело';
+      el.modalReview.classList.remove('hidden');
+    }
+
+    function proceedNext() {
+      if (!state.isReviewOpen) return;
+      el.modalReview.classList.add('hidden');
+      state.isReviewOpen = false;
+
+      if (state.index < CASES.length - 1) {
+        state.index++;
+        renderCurrentCard();
+      } else {
+        renderResultsDashboard();
+        showScreen('results');
+      }
+    }
+
+    /* =========================================================================
+       ФИНАЛЬНАЯ СТАТИСТИКА И SVG-ВИЗУАЛИЗАЦИИ
+       ========================================================================= */
+    function animateNumber(element, target, suffix = '') {
+      const duration = 700;
+      const startTime = performance.now();
+      function tick(now) {
+        const p = Math.min((now - startTime) / duration, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        element.textContent = `${Math.round(target * eased)}${suffix}`;
+        if (p < 1) requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    function computeArchetype(strictPct, crisesCount) {
+      if (strictPct >= 67) {
+        return {
+          title: 'Бюрократ-формалист',
+          desc: 'Вы действуете по принципу «как бы чего не вышло», ставя спокойствие верхов и букву устава выше смысла текста. Такая стратегия защищает от гнева министра, но неизбежно порождает эффект запретного плода, самоцензуру редакций и уход живой мысли в подпольные списки.'
+        };
+      }
+      if (strictPct <= 35) {
+        return {
+          title: 'Идеалист гласности',
+          desc: 'Вы делаете ставку на открытый диалог, науку и силу аргументов, почти не прибегая к красному карандашу. В условиях реформ Александра II такая позиция вызывает симпатию общества, но стремительно приводит к конфликту с охранительным аппаратом и вызову «на ковёр».'
+        };
+      }
+      return {
+        title: 'Прагматик-балансир',
+        desc: 'Вы интуитивно воспроизвели реальную тактику Главного управления по делам печати 1865–1876 годов: пропускать сложные или иносказательные тексты, но жёстко пресекать прямой вызов системе. Именно в этом узком коридоре родились и расцвет русской классики, и феномен эзопова языка.'
+      };
+    }
+
+    function renderResultsDashboard() {
+      const total = CASES.length;
+      const matchedCount = state.history.filter(h => h.matched).length;
+      const matchPct = Math.round((matchedCount / total) * 100);
+
+      const playerBans = state.history.filter(h => h.choice === 'left').length;
+      const strictPct = Math.round((playerBans / total) * 100);
+
+      const realBans = CASES.filter(c => c.realVerdict === 'left').length;
+      const realStrictPct = Math.round((realBans / total) * 100);
+
+      // Психотип
+      const arch = computeArchetype(strictPct, state.crises.length);
+      document.getElementById('res-archetype-title').textContent = arch.title;
+      document.getElementById('res-archetype-desc').textContent = arch.desc;
+
+      const crisisBadge = document.getElementById('res-crisis-badge');
+      if (state.crises.length > 0) {
+        crisisBadge.textContent = `Зафиксировано кризисов: ${state.crises.length}`;
+        crisisBadge.className = 'font-mono text-xs px-3 py-1 rounded-full bg-censorRed/20 border border-censorRed/50 text-censorRed';
+      } else {
+        crisisBadge.textContent = 'Баланс удержан без кризисов';
+        crisisBadge.className = 'font-mono text-xs px-3 py-1 rounded-full bg-censorGreen/15 border border-censorGreen/40 text-censorGreen';
+      }
+
+      // 4 KPI
+      animateNumber(document.getElementById('kpi-match-pct'), matchPct, '%');
+      document.getElementById('kpi-match-raw').textContent = `${matchedCount} / ${total}`;
+      animateNumber(document.getElementById('kpi-strict-pct'), strictPct, '%');
+      document.getElementById('kpi-strict-ref').textContent = `ист. ${realStrictPct}%`;
+      document.getElementById('kpi-bal-top').textContent = `${state.top}%`;
+      document.getElementById('kpi-bal-soc').textContent = `${state.society}%`;
+      animateNumber(document.getElementById('kpi-crises'), state.crises.length, '');
+      document.getElementById('kpi-crises-sub').textContent = state.crises.length === 0 ? 'Служба без потрясений' : 'Критических провалов шкал';
+
+      // Полоса строгости
+      document.getElementById('marker-history').style.left = `${realStrictPct}%`;
+      document.getElementById('marker-history-label').textContent = `История (${realStrictPct}%)`;
+      document.getElementById('marker-player').style.left = `${strictPct}%`;
+      document.getElementById('marker-player-label').textContent = `Ты (${strictPct}%)`;
+
+      // SVG-графики
+      renderTrajectorySVG();
+      renderMatrixSVG(strictPct, realStrictPct);
+
+      // Ловушки и реестр
+      renderTrapsAnalytics();
+      renderRegistryList();
+    }
+
+    function renderTrajectorySVG() {
+      const wrap = document.getElementById('svg-trajectory-wrap');
+      const W = 440, H = 210;
+      const pad = { top: 18, right: 16, bottom: 28, left: 32 };
+      const innerW = W - pad.left - pad.right;
+      const innerH = H - pad.top - pad.bottom;
+      const pts = state.trajectory;
+
+      const xPos = (i) => pad.left + (i / (pts.length - 1)) * innerW;
+      const yPos = (val) => pad.top + innerH - (val / 100) * innerH;
+
+      const pathTop = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xPos(i).toFixed(1)} ${yPos(p.top).toFixed(1)}`).join(' ');
+      const pathSoc = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xPos(i).toFixed(1)} ${yPos(p.society).toFixed(1)}`).join(' ');
+
+      let gridLines = '';
+      [0, 25, 50, 75, 100].forEach(v => {
+        const y = yPos(v).toFixed(1);
+        gridLines += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#33302B" stroke-dasharray="3 3" stroke-width="1"/>`;
+        gridLines += `<text x="${pad.left - 6}" y="${Number(y) + 3}" fill="#7A7267" font-size="9" font-family="JetBrains Mono" text-anchor="end">${v}</text>`;
+      });
+
+      let dots = '';
+      let xLabels = '';
+      pts.forEach((p, i) => {
+        const x = xPos(i).toFixed(1);
+        dots += `<circle cx="${x}" cy="${yPos(p.top).toFixed(1)}" r="3.2" fill="#C5A059" stroke="#181715" stroke-width="1.2"/>`;
+        dots += `<circle cx="${x}" cy="${yPos(p.society).toFixed(1)}" r="3.2" fill="#5D7049" stroke="#181715" stroke-width="1.2"/>`;
+        if (p.crisis) {
+          dots += `<circle cx="${x}" cy="${yPos(Math.min(p.top, p.society)).toFixed(1)}" r="6.5" fill="none" stroke="#B92B27" stroke-width="1.8"/>`;
+        }
+        if (i === 0 || i === 4 || i === 8 || i === pts.length - 1) {
+          xLabels += `<text x="${x}" y="${H - 8}" fill="#8C8377" font-size="9" font-family="JetBrains Mono" text-anchor="middle">${p.label}</text>`;
+        }
+      });
+
+      wrap.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="График динамики шкал">
+          ${gridLines}
+          <path d="${pathTop}" fill="none" stroke="#C5A059" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="${pathSoc}" fill="none" stroke="#5D7049" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+          ${dots}
+          ${xLabels}
+        </svg>
+      `;
+    }
+
+    function renderMatrixSVG(playerStrictPct, realStrictPct) {
+      const wrap = document.getElementById('svg-matrix-wrap');
+      const S = 250;
+      const pad = 34;
+      const inner = S - pad * 2;
+
+      // Ось Y: насколько игрок склонялся к формальным запретам (vs смыслу)
+      const formalCases = CASES.filter(c => c.formalAxis === 'formal');
+      const formalBans = state.history.filter(h => {
+        const c = CASES.find(x => x.id === h.caseId);
+        return c.formalAxis === 'formal' && h.choice === 'left';
+      }).length;
+      const playerFormalPct = Math.round((formalBans / formalCases.length) * 100);
+      const realFormalPct = 95; // Исторически ГУДП почти всегда карало по формальным кейсам
+
+      const px = pad + (playerStrictPct / 100) * inner;
+      const py = pad + inner - (playerFormalPct / 100) * inner;
+
+      const rx = pad + (realStrictPct / 100) * inner;
+      const ry = pad + inner - (realFormalPct / 100) * inner;
+
+      wrap.innerHTML = `
+        <svg viewBox="0 0 ${S} ${S}" class="w-full max-w-[260px] h-auto" role="img" aria-label="2D матрица цензорского выбора">
+          <rect x="${pad}" y="${pad}" width="${inner}" height="${inner}" rx="8" fill="#181715" stroke="#33302B" stroke-width="1"/>
+          <line x1="${S/2}" y1="${pad}" x2="${S/2}" y2="${S - pad}" stroke="#33302B" stroke-dasharray="3 3"/>
+          <line x1="${pad}" y1="${S/2}" x2="${S - pad}" y2="${S/2}" stroke="#33302B" stroke-dasharray="3 3"/>
+
+          <!-- Подписи осей -->
+          <text x="${S/2}" y="18" fill="#8C8377" font-size="9" font-family="JetBrains Mono" text-anchor="middle">БУКВА ЗАКОНА</text>
+          <text x="${S/2}" y="${S - 10}" fill="#8C8377" font-size="9" font-family="JetBrains Mono" text-anchor="middle">СМЫСЛ / ИНТУИЦИЯ</text>
+          <text x="12" y="${S/2}" fill="#8C8377" font-size="9" font-family="JetBrains Mono" text-anchor="middle" transform="rotate(-90 12 ${S/2})">ГЛАСНОСТЬ</text>
+          <text x="${S - 12}" y="${S/2}" fill="#8C8377" font-size="9" font-family="JetBrains Mono" text-anchor="middle" transform="rotate(90 ${S - 12} ${S/2})">ОХРАНИТЕЛЬСТВО</text>
+
+          <!-- Линия связи -->
+          <line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#C5A059" stroke-width="1" stroke-dasharray="2 2" opacity="0.6"/>
+
+          <!-- Точка истории -->
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="5.5" fill="#C5A059" stroke="#181715" stroke-width="1.5"/>
+          <text x="${Math.min(rx, S - pad - 24).toFixed(1)}" y="${(ry + 14).toFixed(1)}" fill="#C5A059" font-size="8.5" font-family="JetBrains Mono" text-anchor="middle">ГУДП</text>
+
+          <!-- Точка игрока -->
+          <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="6.5" fill="#B92B27" stroke="#F4EFE6" stroke-width="2"/>
+          <text x="${px.toFixed(1)}" y="${(py - 11).toFixed(1)}" fill="#F4EFE6" font-size="9" font-weight="700" font-family="JetBrains Mono" text-anchor="middle">ТЫ</text>
+        </svg>
+      `;
+    }
+
+    function renderTrapsAnalytics() {
+      const groups = ['Эзопов язык', 'Когнитивная слепота', 'Самоцензура', 'Формализм и кризис'];
+      const container = document.getElementById('traps-grid');
+      container.innerHTML = '';
+
+      groups.forEach(group => {
+        const items = CASES.filter(c => c.trapGroup === group);
+        const matched = items.filter(c => {
+          const h = state.history.find(x => x.caseId === c.id);
+          return h && h.matched;
+        }).length;
+
+        const statusText = matched === items.length
+          ? 'Вы полностью повторили логику цензуры XIX века'
+          : matched === 0
+            ? 'Вы переиграли систему и пошли против исторического шаблона'
+            : `Частичное совпадение с историей (${matched} из ${items.length})`;
+
+        const card = document.createElement('div');
+        card.className = 'rounded-xl bg-desk border border-deskBorder p-4';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="font-serif font-bold text-paper text-base">${group}</span>
+            <span class="font-mono text-xs px-2 py-0.5 rounded bg-deskLight text-brass">${matched}/${items.length}</span>
+          </div>
+          <p class="text-xs text-paper/70 leading-relaxed">${statusText}</p>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function renderRegistryList() {
+      const list = document.getElementById('registry-list');
+      list.innerHTML = '';
+
+      CASES.forEach(c => {
+        const h = state.history.find(x => x.caseId === c.id);
+        const details = document.createElement('details');
+        details.className = 'group rounded-xl bg-desk border border-deskBorder overflow-hidden';
+
+        const playerLabel = h.choice === 'left' ? c.leftAction.label : c.rightAction.label;
+        const realLabel = c.realVerdict === 'left' ? 'Запрет / взыскание' : 'Пропущено';
+
+        details.innerHTML = `
+          <summary class="cursor-pointer list-none p-3.5 sm:p-4 flex items-center justify-between gap-3 hover:bg-deskLight/60 transition">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="font-mono text-xs font-bold ${h.matched ? 'text-censorGreen' : 'text-censorRed'} shrink-0">
+                ${h.matched ? '✓' : '✕'}
+              </span>
+              <div class="min-w-0">
+                <div class="font-serif font-bold text-sm sm:text-base text-paper truncate">${c.year} — ${c.title}</div>
+                <div class="font-mono text-[11px] text-paper/50 truncate">${c.conceptTitle}</div>
+              </div>
+            </div>
+            <span class="font-mono text-xs text-paper/40 group-open:rotate-180 transition-transform shrink-0">▼</span>
+          </summary>
+          <div class="px-4 pb-4 pt-2 border-t border-deskBorder/70 space-y-2 text-xs sm:text-sm text-paper/80">
+            <div class="flex flex-wrap gap-3 font-mono text-[11px]">
+              <span>Ваш выбор: <strong class="text-paper">${playerLabel}</strong></span>
+              <span>•</span>
+              <span>История: <strong class="text-brass">${realLabel}</strong></span>
+            </div>
+            <p class="leading-relaxed">${c.realHistory}</p>
+            <p class="font-mono text-[11px] text-paper/50">Источник: ${c.source}</p>
+          </div>
+        `;
+        list.appendChild(details);
+      });
+    }
+
+    /* =========================================================================
+       КОПИРОВАНИЕ ИТОГА ДОСЬЕ (ЧЕРЕЗ execCommand ДЛЯ СОВМЕСТИМОСТИ С IFRAME)
+       ========================================================================= */
+    function copySummary() {
+      const total = CASES.length;
+      const matched = state.history.filter(h => h.matched).length;
+      const strictPct = Math.round((state.history.filter(h => h.choice === 'left').length / total) * 100);
+      const arch = computeArchetype(strictPct, state.crises.length).title;
+
+      const text = [
+        'Красный карандаш: симулятор цензора 1865 года',
+        `Психотип: ${arch}`,
+        `Совпадение с историей: ${matched}/${total} (${Math.round((matched / total) * 100)}%)`,
+        `Индекс строгости: ${strictPct}%`,
+        `Итоговый баланс: Верхи ${state.top}% / Печать ${state.society}%`,
+        `Кризисов службы: ${state.crises.length}`
+      ].join('\n');
+
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Итог досье скопирован в буфер обмена');
+      } catch (_) {
+        showToast('Не удалось скопировать текст');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function showToast(msg) {
+      el.toast.textContent = msg;
+      el.toast.classList.remove('opacity-0', 'translate-y-3');
+      setTimeout(() => {
+        el.toast.classList.add('opacity-0', 'translate-y-3');
+      }, 2200);
+    }
+
+    /* =========================================================================
+       ОБРАБОТЧИКИ СОБЫТИЙ И КЛАВИАТУРА (ПК / ПРОЕКТОР)
+       ========================================================================= */
+    document.getElementById('btn-start').addEventListener('click', resetGame);
+    document.getElementById('btn-restart').addEventListener('click', resetGame);
+    document.getElementById('btn-left').addEventListener('click', () => commitChoice('left'));
+    document.getElementById('btn-right').addEventListener('click', () => commitChoice('right'));
+    document.getElementById('btn-next-case').addEventListener('click', proceedNext);
+    document.getElementById('btn-copy-summary').addEventListener('click', copySummary);
+
+    // Модалка справки
+    const toggleInfo = (open) => el.modalInfo.classList.toggle('hidden', !open);
+    document.getElementById('btn-open-info').addEventListener('click', () => toggleInfo(true));
+    document.getElementById('btn-game-info').addEventListener('click', () => toggleInfo(true));
+    document.getElementById('btn-close-info').addEventListener('click', () => toggleInfo(false));
+    document.getElementById('btn-close-info-bottom').addEventListener('click', () => toggleInfo(false));
+
+    // Развернуть / свернуть все дела в реестре
+    let allExpanded = false;
+    document.getElementById('btn-toggle-all-cases').addEventListener('click', (e) => {
+      allExpanded = !allExpanded;
+      document.querySelectorAll('#registry-list details').forEach(d => { d.open = allExpanded; });
+      e.target.textContent = allExpanded ? 'Свернуть все' : 'Развернуть все';
+    });
+
+    // Клавиатурные хоткеи
+    document.addEventListener('keydown', (e) => {
+      if (!el.modalInfo.classList.contains('hidden')) {
+        if (e.key === 'Escape') toggleInfo(false);
+        return;
+      }
+      if (screens.game.classList.contains('hidden')) return;
+
+      if (state.isReviewOpen) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          proceedNext();
+        }
+      } else {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          commitChoice('left');
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          commitChoice('right');
+        }
+      }
+    });
+  </script>
+</body>
+</html>
